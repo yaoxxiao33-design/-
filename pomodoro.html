@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>番茄钟</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", Arial, sans-serif;
+      background: #F2F2F7;
+      color: #1C1C1E;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+    }
+
+    .card {
+      background: #FFFFFF;
+      border-radius: 28px;
+      padding: 52px 56px 44px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 0;
+      box-shadow: 0 2px 24px rgba(0,0,0,0.07);
+      min-width: 340px;
+    }
+
+    .label {
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: #8E8E93;
+      margin-bottom: 36px;
+    }
+
+    .ring-wrap {
+      position: relative;
+      width: 220px;
+      height: 220px;
+      margin-bottom: 44px;
+    }
+
+    .ring-wrap svg {
+      transform: rotate(-90deg);
+    }
+
+    #track { stroke: #E5E5EA; }
+    #progress {
+      stroke: #E24B4A;
+      stroke-linecap: round;
+      transition: stroke-dashoffset 0.8s linear;
+    }
+
+    .time-display {
+      position: absolute;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      font-size: 56px;
+      font-weight: 200;
+      letter-spacing: -3px;
+      color: #1C1C1E;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .controls {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 20px;
+    }
+
+    .btn {
+      padding: 11px 26px;
+      border-radius: 999px;
+      font-size: 15px;
+      font-weight: 500;
+      cursor: pointer;
+      border: 1px solid #D1D1D6;
+      background: #FFFFFF;
+      color: #1C1C1E;
+      transition: background 0.15s, transform 0.1s;
+      letter-spacing: -0.01em;
+      font-family: inherit;
+    }
+    .btn:hover { background: #F2F2F7; }
+    .btn:active { transform: scale(0.97); }
+
+    #btn-start {
+      background: #E24B4A;
+      color: #fff;
+      border-color: transparent;
+    }
+    #btn-start:hover { background: #c73a39; }
+
+    .status {
+      font-size: 13px;
+      color: #8E8E93;
+      height: 18px;
+      letter-spacing: 0.01em;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="label">专注时间</div>
+
+    <div class="ring-wrap">
+      <svg width="220" height="220" viewBox="0 0 220 220">
+        <circle id="track" cx="110" cy="110" r="96" fill="none" stroke-width="6"/>
+        <circle id="progress" cx="110" cy="110" r="96" fill="none" stroke-width="6"
+          stroke-dasharray="603.2" stroke-dashoffset="0"/>
+      </svg>
+      <div class="time-display" id="time-display">25:00</div>
+    </div>
+
+    <div class="controls">
+      <button class="btn" id="btn-start">开始</button>
+      <button class="btn" id="btn-pause">暂停</button>
+      <button class="btn" id="btn-reset">重置</button>
+    </div>
+
+    <div class="status" id="status"></div>
+  </div>
+
+  <script>
+    const TOTAL = 25 * 60;
+    let remaining = TOTAL;
+    let running = false;
+    let ticker = null;
+
+    const displayEl = document.getElementById('time-display');
+    const progressEl = document.getElementById('progress');
+    const statusEl = document.getElementById('status');
+    const startBtn = document.getElementById('btn-start');
+    const pauseBtn = document.getElementById('btn-pause');
+    const resetBtn = document.getElementById('btn-reset');
+
+    const CIRCUMFERENCE = 2 * Math.PI * 96;
+
+    function fmt(s) {
+      const m = Math.floor(s / 60);
+      const sec = s % 60;
+      return String(m).padStart(2, '0') + ':' + String(sec).padStart(2, '0');
+    }
+
+    function render() {
+      displayEl.textContent = fmt(remaining);
+      const pct = remaining / TOTAL;
+      progressEl.style.strokeDashoffset = CIRCUMFERENCE * (1 - pct);
+    }
+
+    function beep() {
+      try {
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        [0, 0.35, 0.7].forEach(offset => {
+          const o = ctx.createOscillator();
+          const g = ctx.createGain();
+          o.connect(g);
+          g.connect(ctx.destination);
+          o.type = 'sine';
+          o.frequency.value = 880;
+          g.gain.setValueAtTime(0.45, ctx.currentTime + offset);
+          g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + offset + 0.28);
+          o.start(ctx.currentTime + offset);
+          o.stop(ctx.currentTime + offset + 0.28);
+        });
+      } catch (e) {}
+    }
+
+    function onFinish() {
+      running = false;
+      clearInterval(ticker);
+      statusEl.textContent = '';
+      beep();
+      setTimeout(() => {
+        alert('🍅 专注时间结束！\n\n干得漂亮，休息一下吧。');
+        statusEl.textContent = '干得漂亮！休息一下吧 🎉';
+      }, 100);
+    }
+
+    startBtn.addEventListener('click', () => {
+      if (running || remaining === 0) return;
+      running = true;
+      statusEl.textContent = '专注中…';
+      ticker = setInterval(() => {
+        remaining--;
+        render();
+        if (remaining <= 0) onFinish();
+      }, 1000);
+    });
+
+    pauseBtn.addEventListener('click', () => {
+      if (!running) return;
+      running = false;
+      clearInterval(ticker);
+      statusEl.textContent = '已暂停';
+    });
+
+    resetBtn.addEventListener('click', () => {
+      running = false;
+      clearInterval(ticker);
+      remaining = TOTAL;
+      statusEl.textContent = '';
+      render();
+    });
+
+    render();
+  </script>
+</body>
+</html>
